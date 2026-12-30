@@ -1,0 +1,53 @@
+# Chasm: docker compose up --build   →   http://localhost:8080
+# Optional PostgreSQL instead of SQLite: docker compose --profile postgres up --build
+#   (and set CHASM_DATABASE_URL=postgresql+psycopg://chasm:chasm@postgres:5432/chasm in .env)
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args:
+        INSTALL_GENERATION: ${CHASM_INSTALL_GENERATION:-true}
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      CHASM_DATA_DIR: /srv/chasm/data
+      CHASM_CORS_ORIGINS: ${CHASM_CORS_ORIGINS:-http://localhost:8080}
+    volumes:
+      - chasm-data:/srv/chasm/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+        required: false  # only when the postgres profile is enabled
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports:
+      - "${CHASM_WEB_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:17-alpine
+    profiles: ["postgres"]
+    environment:
+      POSTGRES_USER: chasm
+      POSTGRES_PASSWORD: chasm
+      POSTGRES_DB: chasm
+    volumes:
+      - chasm-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chasm"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  chasm-data:
+  chasm-postgres:

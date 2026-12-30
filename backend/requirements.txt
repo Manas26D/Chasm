@@ -1,0 +1,19 @@
+# Core runtime dependencies for the Chasm API (pinned; resolved and verified on Python 3.12).
+fastapi==0.169.1
+uvicorn[standard]==0.58.0
+pydantic==2.14.4
+pydantic-settings==2.16.4
+sqlalchemy==2.1.10
+python-multipart==0.0.37
+httpx==0.29.0
+numpy==2.5.5
+pandas==2.3.3
+scipy==1.18.1
+scikit-learn==1.10.0
+xgboost==3.5.0
+lightgbm==4.7.0
+shap==0.54.1
+matplotlib==3.11.2
+reportlab==5.2.0
+# PostgreSQL driver, used only when CHASM_DATABASE_URL=postgresql+psycopg://... (SQLite needs nothing extra).
+psycopg[binary]==3.3.11

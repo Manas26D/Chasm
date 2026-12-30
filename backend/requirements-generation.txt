@@ -1,0 +1,3 @@
+# Optional: synthetic data generation (Module 8). Pulls in PyTorch (CPU).
+# Chasm's analyzer works without these; the Generator page reports them as unavailable.
+sdv==2.2.1

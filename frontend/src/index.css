@@ -1,0 +1,127 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', 'Cascadia Mono', monospace;
+}
+
+/*
+ * Semantic tokens. Chart series follow the validated reference palette:
+ * real = slot 1 (blue), synthetic = slot 2 (orange), combined = slot 3 (aqua).
+ * Dark values are separately selected steps, not an automatic inversion.
+ */
+:root {
+  color-scheme: light;
+  --surface-page: #f6f6f9;
+  --surface-1: #ffffff;
+  --surface-2: #f4f4f5;
+  --border: #e4e4e7;
+  --border-strong: #d4d4d8;
+  --text-primary: #18181b;
+  --text-secondary: #52525b;
+  --text-muted: #71717a;
+  --series-real: #257de0;
+  --series-synthetic: #f47230;
+  --series-combined: #00b894;
+  --chart-grid: #e7e7e7;
+  --chart-axis: #c2c2c2;
+  --status-good: #0aac23;
+  --status-good-text: #006c10;
+  --status-warning: #fbb315;
+  --status-serious: #f18a59;
+  --status-critical: #dc3c3d;
+  /* Brand accent (violet): used for actions, selection and focus; never for data series or status. */
+  --accent: #7c3aed;
+  --accent-hover: #6d28d9;
+  --accent-text: #6d28d9;
+  --accent-soft: #f3efff;
+  --accent-ring: rgb(124 58 237 / 0.45);
+  --hero-from: #f5f1ff;
+  --hero-to: #eef6ff;
+  --shadow-card: 0 1px 2px rgb(16 24 40 / 0.04), 0 1px 3px rgb(16 24 40 / 0.06);
+  --shadow-raised: 0 4px 16px -4px rgb(16 24 40 / 0.1), 0 2px 4px -2px rgb(16 24 40 / 0.06);
+}
+
+.dark {
+  color-scheme: dark;
+  --surface-page: #0b0b0c;
+  --surface-1: #161618;
+  --surface-2: #1f1f22;
+  --border: #2a2a2e;
+  --border-strong: #3a3a3f;
+  --text-primary: #efefef;
+  --text-secondary: #a1a1aa;
+  --text-muted: #8b8b93;
+  --series-real: #338ced;
+  --series-synthetic: #e76624;
+  --series-combined: #00a888;
+  --chart-grid: #303030;
+  --chart-axis: #474747;
+  --status-good-text: #53c556;
+  --accent: #7c3aed;
+  --accent-hover: #8b5cf6;
+  --accent-text: #b9a2ff;
+  --accent-soft: rgb(139 92 246 / 0.14);
+  --accent-ring: rgb(167 139 250 / 0.55);
+  --hero-from: #1b1530;
+  --hero-to: #111a2a;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-raised: 0 8px 24px -8px rgb(0 0 0 / 0.6);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: var(--surface-page);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Focus ring used across interactive elements */
+.focus-ring {
+  @apply outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface-1)];
+}
+
+/* Hero panels: a quiet two-tone wash behind headline content. */
+.hero-surface {
+  background: linear-gradient(135deg, var(--hero-from), var(--hero-to));
+}
+
+.brand-gradient {
+  background: linear-gradient(135deg, #7c3aed 0%, #4f46e5 55%, #2563eb 100%);
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.animate-rise {
+  animation: rise-in 0.25s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

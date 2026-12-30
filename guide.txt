@@ -1,0 +1,691 @@
+================================================================================
+                                    CHASM
+                         Synthetic Data Gap Analyzer
+              Project idea guide and presentation handbook
+================================================================================
+
+How to use this guide
+---------------------
+Part A explains the project: the problem, the solution, the unique selling point,
+features, architecture, methods and quality evidence. Part B is for the day of the
+presentation: a slide-by-slide outline, a timed live-demo script with the exact
+numbers you should see, likely questions with answers, and a pre-flight checklist.
+
+Every number quoted here comes from a real run of the application or its test
+suites. If you re-run and see a small difference in the last digit, that comes from
+model randomness across library versions. It is not an error.
+
+
+CONTENTS
+  PART A - THE PROJECT
+    1.  One-line pitch and elevator pitch
+    2.  The problem
+    3.  The solution
+    4.  The USP: fitness-for-purpose readiness verdicts
+    5.  Who it is for
+    6.  Feature tour, module by module
+    7.  How a user works with Chasm (the 4-step flow)
+    8.  Architecture
+    9.  Technology stack
+    10. Methodology and metrics, in plain words
+    11. Security and privacy by design
+    12. Quality evidence: tests and verification
+    13. Performance
+    14. Limitations (state them honestly)
+    15. Future scope
+  PART B - PRESENTING IT
+    16. Slide-by-slide outline with speaker notes
+    17. Live demo script (about 10 minutes)
+    18. Likely questions and answers
+    19. Pre-flight checklist and quick-start commands
+    20. Glossary
+
+
+################################################################################
+PART A - THE PROJECT
+################################################################################
+
+1. ONE-LINE PITCH AND ELEVATOR PITCH
+------------------------------------
+One line:
+  Chasm tells you whether your synthetic data is fit for purpose. It shows where
+  the data falls short and what to fix.
+
+Elevator pitch (30 seconds):
+  Teams generate synthetic data to train models, build dashboards, test software
+  and share data without exposing real people. They then have to trust that the
+  synthetic copy behaves like the real thing. Chasm checks that trust. It compares
+  the two datasets statistically, finds the real-world segments the synthetic data
+  is missing, tests whether models trained on it still work on real data, and looks
+  for signs that real records were memorised. Then it gives a clear verdict for each
+  intended use: Ready, Use with caution or Not ready. Every verdict comes with the
+  evidence behind it and a ranked list of fixes.
+
+
+2. THE PROBLEM
+--------------
+* Synthetic data is widely used as a stand-in for sensitive real data: in ML
+  training, analytics, QA test data and external data sharing.
+* A synthetic dataset can look right and still be wrong in ways that matter:
+    - whole groups (e.g. older customers, a region) can be missing or rare;
+    - relationships between columns (e.g. income vs credit score) can be broken;
+    - the minority class a model must learn can be under-sampled;
+    - the generator can memorise and copy real records, which is a privacy leak.
+* Existing quality checks usually produce many separate scores. A data scientist
+  can read them. A product owner, QA lead or privacy officer gets no answer to the
+  question they actually have: "Can I use this data for my purpose?"
+* Different uses need different qualities. Data that is fine for a dashboard may be
+  useless for model training. Data that is fine for training may be unsafe to share.
+  A single overall score hides that.
+
+
+3. THE SOLUTION
+---------------
+Chasm is a full-stack web application (React frontend, FastAPI backend). It:
+  1. ingests a real CSV and its synthetic counterpart, with strict validation;
+  2. profiles both datasets and auto-matches their schemas, column by column;
+  3. runs five evaluation modules: statistical fidelity, coverage gaps, ML utility,
+     privacy indicators and fairness on a subgroup the user chooses;
+  4. turns the results into fitness-for-purpose verdicts for four concrete uses
+     (the USP);
+  5. explains the findings in plain language (optional Google Gemini, with a
+     deterministic fallback) and recommends concrete fixes;
+  6. exports a PDF report and seven CSV tables;
+  7. closes the loop: it can train SDV generators (GaussianCopula, CTGAN, TVAE,
+     CopulaGAN), evaluate each version against an isolated holdout, suggest
+     parameter changes and compare versions side by side.
+
+
+4. THE USP: FITNESS-FOR-PURPOSE READINESS VERDICTS
+--------------------------------------------------
+What it is
+  For every analysis, Chasm answers four questions with a verdict:
+
+    Use case                  Question it answers
+    ------------------------  ----------------------------------------------------
+    Train ML models           Will models trained on this data perform on real data?
+    Analytics & reporting     Will dashboards and statistics computed on it match
+                              reality?
+    Software testing & QA     Does it exercise the cases real data contains?
+    Share externally          Is it safe to release outside the organisation?
+
+  Verdicts:  READY | USE WITH CAUTION | NOT READY | NOT ASSESSED
+
+Why it is different
+  * It answers a decision question ("can I use it for X?"), not just "what is the
+    score?".
+  * It is traceable. Each verdict lists every check behind it, with the measured
+    value, the published pass and caution thresholds, and the evidence it came from.
+    Nothing is a black box, and nothing is generated by an AI. It is deterministic
+    rules on computed metrics.
+  * It is honest about gaps. If a module did not run, the use is marked "Not
+    assessed" with the reason. If a check could not be measured (e.g. membership
+    inference without a holdout), it is "Not tested", and the use can't be "Ready".
+    So "Share externally" can never be "Ready" without a proper attack test.
+  * It is actionable. A "Fix first" list merges failing checks across all uses,
+    ranks them (failures first, then by how many uses each one blocks), and gives
+    the concrete action for each one.
+  * It appears everywhere: on its own Readiness page, as a hero on the dashboard,
+    in the PDF report, as a CSV export and through an API endpoint
+    (GET /api/analyses/{id}/readiness).
+
+How verdicts are decided
+  Check status: pass at or beyond the first threshold, caution at or beyond the
+  second, fail otherwise. Not tested if the metric was not measured.
+  Verdict: Not ready if any check fails. Use with caution if there are no failures
+  but at least one caution or untested check. Ready only if every check passes.
+
+  Thresholds (all in docs/METHODOLOGY.md section 10):
+    Train ML models
+      Model performance retained (TSTR vs TRTR)   pass >= 90 %   caution >= 75 %
+      Statistical fidelity                        pass >= 85     caution >= 70
+      High-severity coverage gaps                 pass = 0       caution <= 2
+      Minority class kept (synthetic/real share)  pass >= 0.8    caution >= 0.5
+      Subgroup representation                     every group within 0.8-1.25x
+    Analytics & reporting
+      Statistical fidelity                        pass >= 90     caution >= 80
+      Relationships preserved                     pass >= 0.90   caution >= 0.80
+      Features with a high distribution gap       pass = 0       caution <= 1
+      Missing-value patterns preserved (TVD)      pass <= 0.05   caution <= 0.15
+      Every real category present                 pass = 100 %   caution >= 90 %
+    Software testing & QA
+      Overall coverage score                      pass >= 85     caution >= 70
+      Real category values present                pass = 100 %   caution >= 90 %
+      Real values inside synthetic range          pass >= 99 %   caution >= 95 %
+      Privacy risk indicator                      low / medium = caution / high = fail
+    Share externally
+      Privacy risk indicator                      low / medium = caution / high = fail
+      Exact copies of real records                0, otherwise fail
+      Membership-inference AUC (needs holdout)    pass <= 0.60   caution <= 0.70
+      Useful to recipients (fidelity)             pass >= 70     caution >= 50
+
+Real example (bundled sample data, see the demo in section 17)
+  Faithful synthetic copy:
+    "Ready for: Train ML models, Analytics & reporting, Software testing & QA.
+     Use with caution for: Share externally."
+     (Sharing is only "caution" because no holdout was given, so the membership
+     attack was not tested. That is the honesty rule at work.)
+  Deliberately flawed copy:
+    "Use with caution for: Analytics & reporting. Not ready for: Train ML models,
+     Software testing & QA, Share externally."
+
+
+5. WHO IT IS FOR
+----------------
+* Data scientists and ML engineers who choose or tune a synthetic data generator.
+* Data and analytics teams who build reports on synthetic extracts.
+* QA and test engineers who use synthetic data as test fixtures.
+* Privacy, governance and compliance reviewers who approve data releases. They get
+  evidence, not a guarantee. Chasm makes no differential-privacy claim.
+* Product owners and managers who need a yes, no or "yes, but" answer.
+* Students and researchers studying synthetic data quality.
+
+
+6. FEATURE TOUR, MODULE BY MODULE
+---------------------------------
+Datasets and profiling
+  CSV upload with streaming size limits. It checks file type, encoding (UTF-8,
+  UTF-16, BOMs) and delimiter (comma, semicolon, tab, pipe), duplicate headers and
+  row/column limits. Each column is profiled for type, missing values, duplicates,
+  IQR outliers, histograms, top categories and class imbalance. Sample data loads in
+  one click. Before you delete a dataset, Chasm shows everything that depends on it.
+
+Schema matching
+  Columns are matched exactly, then by normalised name, then fuzzily (for example
+  monthly_spend -> Monthly_Spend). Chasm detects type mismatches, constant or empty
+  columns, unseen categories and case or whitespace label variants. The user can
+  edit the mapping, override types and exclude columns. Nothing is silently dropped.
+
+Statistical comparison
+  Numeric columns: KS test, Wasserstein distance, Jensen-Shannon divergence, mean
+  and standard-deviation differences, standardised mean difference, out-of-range
+  share. Categorical columns: chi-square (only when valid), total variation
+  distance, category coverage. Whole-table checks: correlation matrices, Cramer's V
+  associations and missing-value patterns. Severity is judged by effect size, not
+  by p-values.
+
+Coverage gaps
+  Checks category coverage, value-range and decile coverage, 5 % tails, minority
+  target classes, every feature pair, k-means cluster coverage, DBSCAN rare pockets
+  and anomaly rates. Each gap has a direction (missing or under-represented),
+  severity, support and likely impact.
+
+ML utility
+  TRTR (train real, test real), TSTR (train synthetic, test real) and combined
+  experiments, with Logistic/Ridge regression, Random Forest, XGBoost and LightGBM.
+  The real data is split before anything is fitted, so test rows never leak into
+  training. Outputs: metrics, ROC curves, confusion matrices, feature importance and
+  SHAP values, plus an overfitting check.
+
+Privacy indicators
+  Exact copies of real rows, distance to closest record (DCR) against an unseen-real
+  baseline, nearest-neighbour distance ratio, suspiciously close records, and an
+  optional membership-inference attack when a real holdout is supplied. These are
+  empirical indicators. There is no differential-privacy claim.
+
+Fairness diagnostics
+  For a subgroup column the user chooses: representation, target rate per group,
+  fidelity per group and model performance per group. Chasm never guesses which
+  columns are sensitive.
+
+Readiness verdicts (USP)
+  See section 4. A Readiness page with a hero headline, score rings, one card per
+  use with its checklist, and a "Fix first" panel.
+
+AI insights
+  A plain-language explanation built only from aggregate facts, never from raw rows.
+  Every number in the AI's text is checked against the computed facts. Sentences
+  that can't be verified are removed. Without an API key, Chasm uses a deterministic
+  summary and labels it as such.
+
+Generator
+  Trains SDV generators on a train split, auto-evaluates each version against the
+  isolated holdout (including membership inference), suggests the next experiment
+  and compares versions.
+
+Reports
+  A PDF report (summary with readiness verdicts, methodology, every module with
+  charts, recommendations, limitations) and seven CSV tables: summary, readiness,
+  features, coverage, ml, privacy, fairness. Spreadsheet formula injection is
+  neutralised.
+
+User experience
+  Fourteen pages plus the new-analysis form. A guided 4-step "Getting started" card
+  whose progress comes from what actually exists. A dashboard hero showing the
+  latest verdicts. A results strip for one-click switching between result views,
+  which also marks modules that were skipped or failed. Light and dark themes, a
+  responsive phone layout, and a table view for every chart. Status is always shown
+  as icon plus label, never by colour alone. Loading, empty and error states are
+  handled everywhere.
+
+
+7. HOW A USER WORKS WITH CHASM (THE 4-STEP FLOW)
+------------------------------------------------
+  [1] Add data  -->  [2] Run an analysis  -->  [3] Review readiness  -->  [4] Fix & regenerate
+       |                  |                         |                          |
+   upload real +      confirm schema,          verdict per use,           follow "Fix first",
+   synthetic CSV      pick target and          checks + thresholds,       regenerate in the
+   (or samples)       subgroup, run            fix-first list             Generator, compare
+                                                                          versions, repeat
+The dashboard's "Getting started" card follows this flow and highlights the next
+step.
+
+
+8. ARCHITECTURE
+---------------
+  Browser: React 19 + TypeScript single-page app (Vite, Tailwind, Recharts)
+     |  typed API client, JSON, multipart uploads, file downloads
+     v
+  FastAPI backend
+     routes:   datasets | analyses | generation | system
+     services: storage -> profiling -> schema matching
+               statistics | coverage | ML utility | privacy | fairness
+               readiness verdicts | recommendations
+               explanations (aggregate facts -> Gemini or fallback -> number check)
+               reports (PDF/CSV) | generation (SDV) | job runner (thread pool)
+     core:     settings (env vars), errors, logging, database
+     |                              |
+     v                              v
+  SQLite (default) or         data/datasets/<uuid>.csv
+  PostgreSQL                  (validated, normalised copies of uploads)
+
+Key design decisions
+  * One analysis pipeline: mapping -> statistics -> coverage -> ML utility ->
+    privacy -> fairness -> scores -> recommendations. If one module fails, its error
+    is recorded and the rest still finish.
+  * Background jobs run in a bounded thread pool. Progress is stored in the database
+    and the UI polls it. Jobs interrupted by a restart are marked failed, so nothing
+    hangs.
+  * Readiness is computed from stored results on request. The thresholds can change
+    without re-running analyses, and every verdict can be re-derived from its
+    evidence.
+  * Deployment: Dockerfiles plus docker-compose (Postgres optional), a single-worker
+    Uvicorn (required by the in-process job pool), health checks that report
+    "degraded" with HTTP 503, and GitHub Actions CI.
+
+
+9. TECHNOLOGY STACK
+-------------------
+  Frontend    React 19, TypeScript 6, Vite 8, Tailwind CSS 4, Recharts 3, React Router 7
+  Backend     Python 3.12, FastAPI, Pydantic 2, SQLAlchemy 2, Uvicorn
+  Analysis    pandas, NumPy, SciPy, scikit-learn, XGBoost, LightGBM, SHAP
+  Generation  SDV 2 (GaussianCopula, CTGAN, TVAE, CopulaGAN), optional
+  AI          Google Gemini (REST, JSON-schema output) with a deterministic fallback
+  Reports     ReportLab (PDF), Matplotlib (charts)
+  Storage     SQLite (WAL) by default, PostgreSQL supported
+  Quality     pytest, Vitest + React Testing Library, Playwright, Ruff, ESLint, tsc
+  Delivery    Docker, docker-compose, GitHub Actions CI, a smoke-test script
+
+
+10. METHODOLOGY AND METRICS, IN PLAIN WORDS
+-------------------------------------------
+* Similarity per feature = 1 - KS statistic (numeric) or 1 - TVD (categorical).
+* Severity bands by effect size: < 0.05 negligible, < 0.10 low, < 0.20 medium,
+  >= 0.20 high. Effect size, not p-values, because with thousands of rows tiny,
+  harmless differences become "significant".
+* Fidelity score (0-100) = 100 x (0.7 x marginal similarity + 0.3 x relationship
+  similarity).
+* Coverage score (0-100): mean overlap of categories, numeric segments, feature
+  combinations and clusters.
+* ML utility (%) = TSTR score / TRTR score, averaged over models. 100 % means a model
+  trained on synthetic data does as well on real test data as one trained on real
+  data.
+* Privacy risk (low/medium/high) comes from transparent rules on exact copies, DCR
+  versus an unseen-real baseline, close-record share and membership-inference AUC.
+  Every rule that fires is shown.
+* No leakage: the real data is split into train and test first. Every experiment
+  gets a fresh pipeline fitted only on training rows. A test spies on the pipeline to
+  prove that test rows never reach training.
+* Readiness: deterministic thresholds on the metrics above (section 4).
+Full formulas and every threshold: docs/METHODOLOGY.md.
+
+
+11. SECURITY AND PRIVACY BY DESIGN
+----------------------------------
+* API keys live only in server environment variables. They are never sent to the
+  browser, returned by an endpoint or logged.
+* Raw datasets are never sent to the AI. The model receives only aggregate metrics.
+  A test with a sentinel value enforces this.
+* Uploads: size-limited while streaming, validated as text CSV (binary files are
+  rejected), stored under random UUID names, never executed.
+* Safe errors: generic messages for unexpected failures. No dataset values in logs.
+* CSV exports neutralise spreadsheet formula injection.
+* Deleting a dataset removes its file and everything derived from it, after showing
+  the impact.
+* Honest claims: the privacy results are empirical indicators. Chasm implements no
+  differential privacy and claims none. The readiness method note says so on the
+  Readiness page and in the PDF report.
+
+
+12. QUALITY EVIDENCE: TESTS AND VERIFICATION
+--------------------------------------------
+Latest verified results (all run locally on the development machine):
+  Backend pytest .................. 217 passed
+                                    (includes 22 readiness tests: threshold
+                                    edges, known-answer cases such as "an exact
+                                    copy is never ready to share", verdict
+                                    consistency, API/CSV/PDF/dashboard exposure,
+                                    and the membership-inference rules)
+  Ruff lint + format .............. clean
+  Frontend typecheck / lint ....... clean / clean
+  Frontend Vitest ................. 103 passed
+                                    (includes 64 page renders: 8 results pages x 8
+                                    backend-generated edge-case analyses, every
+                                    tab, checked for NaN, undefined, null or
+                                    Infinity leaking into the UI)
+  Playwright end-to-end ........... 3 passed. The full journey: upload, schema,
+                                    analysis, readiness verdicts, every results
+                                    page, explanation, PDF/CSV downloads, the
+                                    generator loop, with no browser console errors.
+  Production build ................ succeeds
+
+What the tests prove
+  * Metrics match known distributions. Planted coverage gaps and planted copied rows
+    are detected.
+  * Test rows never reach model training (pipeline-fit spy).
+  * The AI never receives raw data. Fabricated numbers in AI text are removed.
+  * Error matrix: corrupt, empty, binary, huge-valued, UTF-16 and mislabelled files;
+    races such as deleting a dataset while a job runs. All are handled safely.
+  * Output integrity: no NaN or Infinity in any API response or export.
+
+
+13. PERFORMANCE
+---------------
+Stress run: 100,000 rows x 29 columns (38.7 MB CSV), all five modules, four models
+with SHAP, on a 4-CPU, 16 GB laptop:
+    Upload (parse, profile, store)     7.7 s  ->  3.3-4.1 s   after optimisation
+    Full analysis                      141 s  ->  97-111 s    after optimisation
+Optimisations keep results identical on small data, and tests prove it.
+The bundled 4,000-row sample analyses in well under a minute.
+
+
+14. LIMITATIONS (STATE THEM HONESTLY)
+-------------------------------------
+* Single-table CSV only. No multi-table, time-series or free text.
+* Docker files follow standard practice but were not run on the development machine
+  (Docker was not installed there). PostgreSQL is supported but untested. Gemini was
+  tested through a mocked transport only (no live key). The local, non-Docker setup
+  is fully verified.
+* Membership inference is a simple distance-based attack. A low AUC does not prove
+  privacy.
+* Readiness thresholds are fixed, documented defaults. They are not yet configurable
+  per organisation.
+* Large datasets are sampled for ML (50k rows), privacy (20k) and clustering (20k).
+  The results say when this happens.
+* One API instance with an in-process job pool. No authentication or multi-user
+  isolation yet.
+
+
+15. FUTURE SCOPE
+----------------
+* Configurable readiness policies: organisation-specific thresholds and custom use
+  cases, versioned with each analysis.
+* Readiness as a CI gate: fail a data pipeline when synthetic data is "Not ready".
+* Differentially private generators with proper privacy accounting.
+* Stronger privacy attacks (shadow-model membership and attribute inference).
+* Multi-table and time-series evaluation.
+* Authentication, per-user workspaces and a persistent job queue.
+* Parquet/Excel uploads and direct database connectors.
+
+
+################################################################################
+PART B - PRESENTING IT
+################################################################################
+
+16. SLIDE-BY-SLIDE OUTLINE WITH SPEAKER NOTES
+---------------------------------------------
+Suggested length: 12 slides, 12-15 minutes, plus a 10-minute live demo.
+
+Slide 1 - Title
+  "Chasm: is your synthetic data fit for purpose?" Team names, date.
+  Note: open with the question, not the technology.
+
+Slide 2 - The problem
+  Synthetic data stands in for sensitive data in ML, analytics, QA and sharing, but
+  a copy can look right and be wrong: missing groups, broken relationships, rare
+  classes lost, real records copied.
+  Note: use the bank-customer example: "the 55+ age group almost vanished".
+
+Slide 3 - Why scores are not enough
+  Many metrics, no decision. Different uses need different qualities.
+  Note: "A dashboard can tolerate what a model cannot; a model can tolerate what a
+  privacy officer cannot."
+
+Slide 4 - Our solution in one picture
+  The 4-step flow: Add data -> Analyse -> Review readiness -> Fix and regenerate.
+  Note: say what the user gets at each step.
+
+Slide 5 - USP: readiness verdicts
+  Screenshot: docs/screenshots/readiness.png. Four uses, four verdicts, evidence and
+  "Fix first".
+  Note: stress traceable, honest (not assessed / not tested) and actionable.
+
+Slide 6 - What is measured
+  Five modules: fidelity, coverage, ML utility, privacy, fairness. One line each.
+  Note: "effect size over p-values"; "no leakage in ML evaluation".
+
+Slide 7 - Architecture
+  React SPA -> FastAPI -> analysis services -> SQLite/Postgres + file store.
+  Note: background job pool; a failing module does not break the analysis.
+
+Slide 8 - Trustworthy AI explanations
+  Facts in, Gemini or fallback out, every number checked.
+  Note: raw data is never sent to the AI, and a test proves it.
+
+Slide 9 - Security and privacy
+  Keys server-side only, safe uploads, no raw data in logs, formula-injection-safe
+  CSV, no differential-privacy claim.
+
+Slide 10 - Results on sample data
+  Faithful vs flawed: the verdict headlines and the planted flaws Chasm caught (see
+  section 17).
+  Note: "We planted six flaws; Chasm flags every one of them."
+
+Slide 11 - Quality and performance
+  217 backend tests, 103 frontend tests, 3 end-to-end tests, CI. 100k rows analysed
+  in about 100 s.
+
+Slide 12 - Limitations, future scope, thank you
+  Honest limits. Next: configurable policies, readiness as a CI gate, DP generators.
+
+
+17. LIVE DEMO SCRIPT (ABOUT 10 MINUTES)
+---------------------------------------
+Preparation (before the audience arrives)
+  * Start the app (section 19). Open http://localhost:5173.
+  * For a clean start, use a fresh data folder: set CHASM_DATA_DIR to an empty
+    folder, or delete the data/ folder after confirming it holds nothing you need.
+  * Optional: pre-run the two analyses (steps 3-4) so you don't have to wait live.
+    Each one takes well under a minute on the sample data.
+
+Step 1 - First impression (1 min)
+  Dashboard shows "Welcome to Chasm" with four value points and the Getting started
+  steps. Click "Load sample data".
+  Say: "Three bundled CSVs: a simulated bank-customer table with 4,000 rows, a
+  faithful synthetic copy and a deliberately flawed one. All of it is synthetic;
+  no real person's data."
+
+Step 2 - Datasets and profiling (1 min)
+  Datasets page, then Profile "customers_real". Show the column profiles, missing
+  values and class balance of the churn target.
+
+Step 3 - Analyse the faithful copy (1.5 min)
+  Click "New analysis". Real = customers (real), Synthetic = customers (synthetic,
+  faithful). The schema mapping auto-matches the columns, and customer_id is
+  excluded as an identifier. Target = churn, subgroup = gender. Models: linear,
+  random forest, XGBoost. Run.
+
+Step 4 - Analyse the flawed copy (1 min)
+  Same again with Synthetic = customers (synthetic, flawed). Point out the schema
+  warning: "'gender' has categories that differ only by case". Enable category
+  normalisation. Point out that Monthly_Spend was matched to monthly_spend
+  automatically. Run.
+
+Step 5 - The USP: Readiness, faithful copy (1.5 min)
+  Open the faithful analysis. It lands on Readiness. Expected:
+    Headline: "Ready for: Train ML models, Analytics & reporting, Software
+               testing & QA. Use with caution for: Share externally."
+    Scores: fidelity 98.6, coverage 98.2, ML utility 98.1 %, privacy risk low.
+  Say: "Why only caution for sharing? Because we didn't supply a holdout, the
+  membership-inference attack was not run, and Chasm refuses to call data safe to
+  share without testing it."
+
+Step 6 - The USP: Readiness, flawed copy (2 min)
+  Switch the Analysis picker to the flawed analysis. Expected:
+    Headline: "Use with caution for: Analytics & reporting. Not ready for: Train
+               ML models, Software testing & QA, Share externally."
+    Scores: fidelity 94.0, coverage 94.7, ML utility 77.9 %, privacy risk HIGH.
+  Walk through the cards:
+    Train ML models -> Not ready: 30 high-severity coverage gaps (fail), utility
+      77.9 % (caution), minority class kept at only 0.53x its real share (caution).
+    Analytics -> Use with caution: only 94.1 % of real category values appear
+      (the "Islands" region is missing).
+    Testing -> Not ready: blocked by the high privacy risk.
+    Share externally -> Not ready: 40 exact copies of real records.
+  Then the "Fix first" panel: privacy risk, high-severity coverage gaps, exact
+  copies, model performance, minority class, each with its concrete fix.
+  Say: "A fidelity score of 94 looks great on its own. The readiness view shows
+  why this data is still not usable for three of four purposes."
+
+Step 7 - Evidence behind a verdict (1 min)
+  Use the results strip: Coverage shows the missing region = 'islands' and the
+  under-represented 55+ age group. Statistics -> Relationships tab shows the broken
+  income/credit-score correlation. Privacy shows the 40 exact copies.
+  The six planted flaws, and where Chasm surfaces each one:
+    1. 55+ customers under-represented     -> coverage gaps, statistics
+    2. 'Islands' region missing            -> coverage, category checks
+    3. income <-> credit score broken      -> Statistics, Relationships tab
+    4. churners under-sampled              -> minority-class check, ML utility
+    5. 40 exact copies                     -> privacy, sharing verdict
+    6. lower-case gender, renamed column   -> schema matching warnings
+
+Step 8 - Explain and export (1 min)
+  AI insights: generate the explanation. Without a key, it is the deterministic
+  fallback, labelled as such. Reports: download the PDF (show the "Fitness for
+  purpose" section) and the "Readiness verdicts" CSV.
+
+Optional - Close the loop (only if SDV is installed)
+  Generator: train GaussianCopula on the real data. Each version is auto-evaluated
+  against an isolated holdout with membership inference, so its sharing verdict can
+  be fully assessed. Show "Suggest" and the version comparison.
+
+Optional - Dark mode and phone layout
+  Toggle the moon icon. Narrow the window to show the mobile layout.
+
+Fallback plan
+  If the live run is slow or the network is unavailable, show docs/screenshots/
+  (readiness.png, readiness-good.png, dashboard.png and the -dark variants). They
+  come from a real run.
+
+
+18. LIKELY QUESTIONS AND ANSWERS
+--------------------------------
+Q: How are the readiness thresholds chosen? Aren't they arbitrary?
+A: They are conservative defaults for general tabular data, all published in
+   docs/METHODOLOGY.md and shown next to every check. The verdict is a summary. The
+   per-check values are the record, so a team with stricter criteria can read them
+   directly. Configurable policies are the first item in our future scope.
+
+Q: Is an AI deciding the verdicts?
+A: No. Verdicts are deterministic rules on computed metrics. The AI is only used to
+   write explanations. It receives aggregate facts only, and any number it writes is
+   checked against those facts.
+
+Q: Does "Ready to share" mean the data is anonymous?
+A: No, and Chasm says so. The privacy checks are empirical indicators: exact copies,
+   distance to closest record and a membership-inference attack. They can reveal
+   leaks but cannot prove their absence. There is no differential-privacy claim.
+
+Q: How do you avoid data leakage in the ML utility test?
+A: The real data is split into train and test before anything is fitted. Every
+   experiment builds a fresh pipeline fitted only on its training rows. A test spies
+   on the pipeline to prove test rows never reach training.
+
+Q: Why effect sizes instead of p-values?
+A: With thousands of rows, tiny, harmless differences become statistically
+   significant. Effect sizes (KS statistic, TVD) measure how big a difference is,
+   which is what matters for usability.
+
+Q: What happens if a module fails or is switched off?
+A: The rest of the analysis still completes. The failed or skipped module is shown
+   with its reason, and any use that depends on it becomes "Not assessed". It is
+   never guessed.
+
+Q: Which columns are treated as sensitive for fairness?
+A: Only the one the user chooses. Chasm never assumes which columns are sensitive.
+
+Q: Does our data leave the machine?
+A: Not by default. Analysis runs locally. If a Gemini key is configured, only
+   aggregate metrics are sent, never rows.
+
+Q: How big can the data be?
+A: Upload and row limits are configurable. A 100,000-row, 29-column file analyses
+   in about 100 seconds on a 4-CPU laptop. Very large data is sampled for ML,
+   privacy and clustering, and the results say so.
+
+Q: How does this compare with existing synthetic-data quality reports?
+A: Typical reports give scores and leave interpretation to the reader. Chasm adds
+   decisions per use, traceable to their evidence, plus a ranked fix list and a
+   generator loop to act on it.
+
+
+19. PRE-FLIGHT CHECKLIST AND QUICK-START COMMANDS
+-------------------------------------------------
+Checklist
+  [ ] Python 3.11+ and Node.js 22+ installed; dependencies installed (below).
+  [ ] Backend health: http://127.0.0.1:8000/api/health shows "ok".
+  [ ] Frontend opens at http://localhost:5173; header shows "API v1.0.0".
+  [ ] Sample data loads; both sample analyses complete.
+  [ ] Screenshots folder open as a fallback (docs/screenshots/).
+  [ ] Laptop on power, notifications off, browser zoom 100-110 %.
+
+Install (once, from the repository root)
+  python -m venv .venv
+  .venv\Scripts\activate              (Windows)   |  source .venv/bin/activate  (macOS/Linux)
+  pip install -r backend/requirements-dev.txt
+  cd frontend && npm ci && cd ..
+
+Run (two terminals)
+  Terminal 1:  cd backend && uvicorn app.main:app --reload --port 8000
+  Terminal 2:  cd frontend && npm run dev            -> http://localhost:5173
+
+Optional
+  Gemini explanations:   set CHASM_GEMINI_API_KEY in the server environment.
+  Generator (SDV):       pip install --index-url https://download.pytorch.org/whl/cpu torch==2.16.0
+                         pip install -r backend/requirements-generation.txt
+  Docker:                docker compose up --build   (see README for notes)
+  API docs:              http://127.0.0.1:8000/docs
+
+Verify (what produced the numbers in section 12)
+  python -m pytest tests                 (repository root)
+  cd frontend && npm run typecheck && npm run lint && npm test && npm run build
+  cd frontend && npx playwright test     (end-to-end)
+
+
+20. GLOSSARY
+------------
+  Synthetic data     Artificial records generated to mimic a real dataset.
+  Fidelity           How closely the synthetic distributions and relationships
+                     match the real ones.
+  Coverage           Whether the synthetic data contains the segments, ranges and
+                     combinations present in the real data.
+  TRTR / TSTR        Train Real Test Real / Train Synthetic Test Real: the two ML
+                     experiments behind ML utility.
+  KS statistic       Kolmogorov-Smirnov: the largest gap between two cumulative
+                     distributions (0 = identical).
+  TVD                Total variation distance between two category distributions
+                     (0 = identical).
+  Cramer's V         Strength of association between two categorical columns.
+  DCR                Distance to closest record: how near each synthetic row is to
+                     its nearest real row.
+  Membership         An attack that tries to tell whether a record was in the
+  inference          generator's training data. AUC 0.5 = no better than chance.
+  Holdout            Real rows the generator never saw, used as an unbiased
+                     baseline.
+  SHAP               A method that attributes a model's predictions to features.
+  Readiness verdict  Chasm's decision per use: Ready, Use with caution, Not ready,
+                     Not assessed.
+
+================================================================================
+                                 End of guide
+================================================================================

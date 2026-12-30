@@ -1,0 +1,12 @@
+# Shared lint/format configuration for backend/ and tests/ (run `ruff check .` from the repo root).
+line-length = 120
+target-version = "py311"
+extend-exclude = ["frontend", "data", "reports"]
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+# B008: FastAPI's Depends()/File() in defaults is idiomatic. B905: zip strictness adds noise here.
+ignore = ["B008", "B905"]
+
+[lint.isort]
+known-first-party = ["app"]
