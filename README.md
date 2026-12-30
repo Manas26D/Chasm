@@ -247,7 +247,8 @@ After deploying, `scripts/smoke_test.sh http://<host>:8080` checks the running s
 - builds both Docker images, runs `docker compose up --wait` and the smoke test against SQLite, then again with the
   PostgreSQL profile.
 
-It has not run yet: the repository has no remote, and Docker is not installed on the development machine.
+All three jobs pass on GitHub Actions ([latest verified run](https://github.com/Manas26D/Chasm/actions/runs/52710817540), 2026-12-30). That run includes the
+Docker build, the healthy compose start and the smoke test on both SQLite and PostgreSQL.
 
 ### Command-line report export
 
@@ -327,6 +328,7 @@ python scripts/make_frontend_fixtures.py
 | `npm run build` | succeeds |
 | `scripts/smoke_test.sh` | passed against the API and the production frontend build, started locally |
 | `npm run e2e` | 3 passed. (1) Server-side rejection of an invalid CSV. (2) Upload both datasets → profile → map schema → run analysis → readiness verdicts → every results page → explanation → PDF and CSV downloads → dashboard, with **no browser console errors**. (3) Generate v1 → suggestions → v2 on the same split → version comparison → profile the output. |
+| GitHub Actions CI | All 3 jobs passed ([run](https://github.com/Manas26D/Chasm/actions/runs/52710817540)): backend, frontend incl. e2e, and Docker with the smoke test on SQLite and PostgreSQL. |
 
 ### Performance
 
@@ -410,10 +412,9 @@ More, including phone-sized layouts, are in [docs/screenshots/](docs/screenshots
 
 ## Limitations
 
-* **Docker was not run on the development machine** (Docker is not installed there). The Dockerfiles and Compose file
-  follow standard practice but are unverified. The local commands above are fully verified.
-* **PostgreSQL is untested.** The schema uses portable SQLAlchemy types and the driver is included, but every verified
-  run used SQLite.
+* **Docker and PostgreSQL are verified in CI, not on the development machine** (Docker is not installed there). The CI
+  `docker` job builds both images, starts the stack with `docker compose up --wait` and passes the end-to-end smoke test
+  on SQLite and again with the PostgreSQL profile. The pytest suite itself runs on SQLite only.
 * **Gemini was tested only through a mocked HTTP transport**; no live API key was available. Fallback behaviour is fully tested.
 * Single-table CSV data only. Multi-table or relational synthetic data, sequences and free text are out of scope.
 * Datetime columns are analysed as numbers (days since epoch), so seasonality is not assessed.

@@ -13,7 +13,7 @@ Project name: **Chasm – Synthetic Data Gap Analyzer** (the original brief call
 | 4 | React frontend: 12 pages + new-analysis form, all wired to the API | Done |
 | 5 | Gemini explanations + fallback; SDV generation + iteration (backend + UI) | Done |
 | 6 | PDF/CSV reports, CLI export, integration | Done |
-| 7 | QA: tests, lint, type checks, build, e2e, responsive check, Docker files | Done (Docker unverified, see below) |
+| 7 | QA: tests, lint, type checks, build, e2e, responsive check, Docker files | Done (Docker and PostgreSQL verified in CI) |
 | 8 | README, methodology/architecture docs, screenshots | Done |
 
 ## Verified results (latest run, 2026-12-30)
@@ -103,7 +103,7 @@ Result: upload 7.7 s → 3.3–4.1 s; analysis 141 s → 97–111 s.
 - Compose: the API waits for PostgreSQL when the `postgres` profile is enabled.
 - Dockerfile: writable caches, an explicit single worker, graceful shutdown.
 - `scripts/smoke_test.sh`, verified here against a local API plus the production frontend build.
-- `.github/workflows/ci.yml`, which includes Docker and Postgres smoke runs. Not run yet: no remote.
+- `.github/workflows/ci.yml`, which includes Docker and Postgres smoke runs (passing since 2026-12-30, see below).
 
 **New tests:**
 - `test_error_matrix.py`
@@ -112,16 +112,34 @@ Result: upload 7.7 s → 3.3–4.1 s; analysis 141 s → 97–111 s.
 - the frontend `generated.test.tsx`, which renders every results page and tab with real backend output for 8 edge
   cases, using `scripts/make_frontend_fixtures.py`
 
+## GitHub and CI (2026-12-30)
+
+- Repository: https://github.com/Manas26D/Chasm (public). Commits are authored by Manas Dixit
+  (`154881218+Manas26D@users.noreply.github.com`, set in this repo's local git config) and pushed as Manas26D.
+- First CI run (commit `5f9762e`): backend passed, but two jobs failed.
+  - docker: `smoke_test.sh` was committed without its executable bit (exit 126). The images had already built and the
+    stack had started healthy.
+  - frontend e2e: the generator test needed SDV, which that job did not install.
+- Fixed in `6805419`:
+  - the script is marked executable, and `.gitattributes` pins `*.sh` to LF;
+  - SDV is installed in the frontend job, and the generator test skips clearly without SDV;
+  - Playwright error context is printed on failure;
+  - the actions moved to their Node 24 versions.
+- Result: all three jobs passed (https://github.com/Manas26D/Chasm/actions/runs/52710817540). That covers the Docker build, `compose up --wait`, and the smoke test on SQLite
+  and on PostgreSQL.
+
 ## Environment notes
 
 - Python 3.12.10 venv at `.venv/` (created with uv); Node 22.15 / npm 11; Playwright Chromium installed.
-- Docker is **not installed** on the development machine. The Dockerfiles and compose file are written but untested here.
-- No PostgreSQL server is available locally. The psycopg driver is installed and engine creation works, but no queries ran against Postgres.
+- Docker is **not installed** on the development machine, and there is no local PostgreSQL server. Both are verified in
+  CI instead (see "GitHub and CI").
+- Files committed from Windows lose the executable bit: use `git update-index --chmod=+x <script>` for new shell
+  scripts. `.gitattributes` keeps `*.sh` on LF endings.
 - No Gemini key is available. The Gemini client is tested only via a mocked transport.
 - SDV 2.2.1 changed `fit()`/`sample()` to use `{table_name: DataFrame}`; `services/generation.py` adapts to both APIs.
 
 ## Possible next steps
 
-1. Verify `docker compose up --build` on a machine with Docker; verify the Postgres profile.
-2. Run one live Gemini explanation with a real key.
+1. Run one live Gemini explanation with a real key.
+2. Optionally run the pytest suite against PostgreSQL too (CI covers Postgres through the smoke test only).
 3. See the README's "Future enhancements".

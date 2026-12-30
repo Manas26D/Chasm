@@ -378,6 +378,10 @@ Latest verified results (all run locally on the development machine):
                                     page, explanation, PDF/CSV downloads, the
                                     generator loop, with no browser console errors.
   Production build ................ succeeds
+  GitHub Actions CI ............... all 3 jobs pass: backend, frontend + e2e, and
+                                    Docker (build, healthy start, smoke test on
+                                    SQLite and PostgreSQL)
+                                    github.com/Manas26D/Chasm/actions
 
 What the tests prove
   * Metrics match known distributions. Planted coverage gaps and planted copied rows
@@ -402,10 +406,10 @@ The bundled 4,000-row sample analyses in well under a minute.
 14. LIMITATIONS (STATE THEM HONESTLY)
 -------------------------------------
 * Single-table CSV only. No multi-table, time-series or free text.
-* Docker files follow standard practice but were not run on the development machine
-  (Docker was not installed there). PostgreSQL is supported but untested. Gemini was
-  tested through a mocked transport only (no live key). The local, non-Docker setup
-  is fully verified.
+* Docker and PostgreSQL are verified in GitHub Actions CI (images build, the stack
+  starts healthy, and the end-to-end smoke test passes on SQLite and on PostgreSQL),
+  but not on the development machine. The pytest suite runs on SQLite only. Gemini
+  was tested through a mocked transport only (no live key).
 * Membership inference is a simple distance-based attack. A low AUC does not prove
   privacy.
 * Readiness thresholds are fixed, documented defaults. They are not yet configurable
@@ -482,8 +486,8 @@ Slide 10 - Results on sample data
   Note: "We planted six flaws; Chasm flags every one of them."
 
 Slide 11 - Quality and performance
-  217 backend tests, 103 frontend tests, 3 end-to-end tests, CI. 100k rows analysed
-  in about 100 s.
+  217 backend tests, 103 frontend tests, 3 end-to-end tests, green CI including
+  Docker + PostgreSQL. 100k rows analysed in about 100 s.
 
 Slide 12 - Limitations, future scope, thank you
   Honest limits. Next: configurable policies, readiness as a CI gate, DP generators.
