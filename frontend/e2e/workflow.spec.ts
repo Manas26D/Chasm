@@ -125,7 +125,9 @@ test('upload, configure, analyse, explore, explain and download the report', asy
   expect(consoleErrors).toEqual([]);
 });
 
-test('generate synthetic data, iterate on a version and compare', async ({ page }) => {
+test('generate synthetic data, iterate on a version and compare', async ({ page, request }) => {
+  const health = await (await request.get('/api/health')).json() as { sdv_available: boolean };
+  test.skip(!health.sdv_available, 'SDV is not installed: pip install -r backend/requirements-generation.txt to run this test.');
   test.setTimeout(400_000);
   await page.goto('/generator');
   await expect(page.getByRole('heading', { level: 1, name: 'Synthetic data generator' })).toBeVisible();

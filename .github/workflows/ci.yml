@@ -18,8 +18,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
@@ -39,13 +39,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
           cache: pip
@@ -53,7 +53,9 @@ jobs:
       - name: Install
         run: |
           python -m venv .venv
-          .venv/bin/pip install -r backend/requirements-dev.txt
+          # SDV (CPU PyTorch) so the end-to-end generator workflow runs, as in the backend job.
+          .venv/bin/pip install --index-url https://download.pytorch.org/whl/cpu torch==2.16.0
+          .venv/bin/pip install -r backend/requirements-dev.txt -r backend/requirements-generation.txt
           npm ci --prefix frontend
           npx --prefix frontend playwright install --with-deps chromium
       - name: Typecheck, lint, unit tests, build
@@ -66,12 +68,16 @@ jobs:
       - name: End-to-end tests
         working-directory: frontend
         run: npm run e2e
+      - name: End-to-end failure details
+        if: failure()
+        working-directory: frontend
+        run: find test-results -name error-context.md -exec sh -c 'echo "=== $1"; cat "$1"' _ {} \; || true
 
   docker:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Build and start (SQLite)
         run: docker compose up --build --detach --wait --wait-timeout 300
       - name: Smoke test through the web container
